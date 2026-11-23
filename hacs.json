@@ -1,10 +1,10 @@
 {
     "name": "Wasp Sensor",
-    "hacs": "0.0.4",
+    "hacs": "0.0.6",
     "domains": [
         "binary_sensor"
     ],
-    "homeassistant": "0.118.0",
+    "homeassistant": "2024.11.0",
     "country": [
         "US"
     ]

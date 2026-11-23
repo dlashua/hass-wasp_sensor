@@ -13,7 +13,6 @@ from homeassistant.const import (
 )
 
 from .const import (
-    BINARY_SENSOR,
     BINARY_SENSOR_DEVICE_CLASS,
     DOMAIN,
     SENSOR_CHANGE_DELAY,
@@ -50,6 +49,7 @@ class WaspBinarySensor(BinarySensorEntity, RestoreEntity):
         self._wasp_in_box = False
         self._box_closed = False
         self._wasp_seen = False
+        self._timeout_task = None
 
     async def async_added_to_hass(self):
         """Handle added to Hass."""
@@ -107,7 +107,6 @@ class WaspBinarySensor(BinarySensorEntity, RestoreEntity):
             )
         )
 
-    @callback
     async def _box_sensor_change_handler(self, event: Event):
         this_entity_id = event.data["entity_id"]
         new_state = event.data["new_state"].state
@@ -122,7 +121,12 @@ class WaspBinarySensor(BinarySensorEntity, RestoreEntity):
         await self._evaluate_box_sensors()
         self._wasp_in_box = False
 
-        await self.async_update_ha_state()
+        self.async_write_ha_state()
+
+        # Cancel any pending timeout from a previous box-close event
+        if self._timeout_task is not None:
+            self._timeout_task.cancel()
+            self._timeout_task = None
 
         if not self._box_closed or not self._wasp_seen:
             return
@@ -133,7 +137,17 @@ class WaspBinarySensor(BinarySensorEntity, RestoreEntity):
             self._config[CONF_TIMEOUT],
         )
 
-        await asyncio.sleep(self._config[CONF_TIMEOUT])
+        # Fire timeout as a background task so startup is not blocked
+        self._timeout_task = self.hass.async_create_task(
+            self._box_closed_timeout()
+        )
+
+    async def _box_closed_timeout(self):
+        """Wait for timeout then confirm wasp is still in box."""
+        try:
+            await asyncio.sleep(self._config[CONF_TIMEOUT])
+        finally:
+            self._timeout_task = None
 
         if self._box_closed and self._wasp_seen:
             _LOGGER.debug(
@@ -143,8 +157,7 @@ class WaspBinarySensor(BinarySensorEntity, RestoreEntity):
             )
 
             self._wasp_in_box = True
-            await self.async_update_ha_state()
-            return
+            self.async_write_ha_state()
 
     async def _evaluate_box_sensors(self):
         for this_box_sensor in self._config[CONF_BOX_SENSORS]:
@@ -164,7 +177,6 @@ class WaspBinarySensor(BinarySensorEntity, RestoreEntity):
         self._box_closed = True
         return
 
-    @callback
     async def _wasp_sensor_change_handler(
         self, event: Event, expected_state: str = "on"
     ):
@@ -197,7 +209,7 @@ class WaspBinarySensor(BinarySensorEntity, RestoreEntity):
                 self._wasp_in_box = True
 
         await self._evaluate_wasp_sensors()
-        await self.async_update_ha_state()
+        self.async_write_ha_state()
 
     async def _evaluate_wasp_sensors(self):
         for this_wasp_sensor in self._config[CONF_WASP_SENSORS]:
@@ -219,15 +231,6 @@ class WaspBinarySensor(BinarySensorEntity, RestoreEntity):
     def unique_id(self):
         """Return a unique ID to use for this entity."""
         return f"{DOMAIN}_{self._config[CONF_NAME]}"
-
-    @property
-    def device_info(self):
-        return {
-            "identifiers": {(DOMAIN, self.unique_id)},
-            "name": self._config[CONF_NAME],
-            "model": BINARY_SENSOR,
-            "manufacturer": "Device Manu",
-        }
 
     @property
     def extra_state_attributes(self):

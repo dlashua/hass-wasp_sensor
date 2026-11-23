@@ -10,7 +10,8 @@ from typing import List, Dict
 from homeassistant import config as conf_util
 from homeassistant.loader import async_get_integration
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.core import Config, HomeAssistant
+from homeassistant.core import HomeAssistant
+from homeassistant.core_config import Config
 from homeassistant.helpers import discovery
 from homeassistant.components.binary_sensor import BinarySensorEntity
 
@@ -101,9 +102,18 @@ async def async_setup(hass: HomeAssistant, hass_config: Config) -> bool:
         if conf is None:
             return
 
+        # Extract config from IntegrationConfigInfo object (HA 2025.x compatibility)
+        if hasattr(conf, 'config'):
+            processed_config = conf.config
+        else:
+            processed_config = conf
+
+        if DOMAIN not in processed_config:
+            return
+
         hass.data.setdefault(DOMAIN, {})
-        hass.data[DOMAIN] = conf[DOMAIN]
-        await start_it_up(hass, conf, registry)
+        hass.data[DOMAIN] = processed_config[DOMAIN]
+        await start_it_up(hass, processed_config, registry)
 
     hass.services.async_register(DOMAIN, SERVICE_RELOAD, reload_scripts_handler)
 
